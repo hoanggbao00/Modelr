@@ -42,6 +42,9 @@ targets:
     sources:
       - Sources
       - Resources/Assets.xcassets
+      - path: Resources/Examples
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: Hunyuan3D-Swift
         product: Hy3DMLX
