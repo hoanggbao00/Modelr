@@ -75,6 +75,48 @@ final class PaintEngine {
         return run
     }
 
+    /// Texture from the shape's own views (no paint model): fit each photo to the mesh
+    /// silhouette from its camera, bake, fill what no photo sees. Same output contract as `paint`.
+    @discardableResult
+    func projectPhotos(meshURL: URL, views: [(side: ViewSide, url: URL)], output: URL, texture: URL,
+                       tex: Int, onProgress: @escaping (String, Double?) -> Void,
+                       onFinish: @escaping (GenerationOutcome) -> Void) -> Run {
+        let run = Run()
+        queue.async {
+            if run.cancelled { onFinish(.failure("Cancelled")); return }
+            guard let loaded = Self.loadShapeMesh(meshURL) else {
+                onFinish(.failure("Couldn't read the shape mesh.")); return
+            }
+            var photos: [PhotoView] = []
+            for v in views {
+                guard let p = PhotoView.load(v.url, azim: v.side.paintAzimuth) else {
+                    onFinish(.failure("Couldn't read the \(v.side.rawValue) view.")); return
+                }
+                photos.append(p)
+            }
+            let result = PhotoProjection.paint(
+                mesh: loaded, views: photos, tex: tex,
+                onProgress: { stage, frac in onProgress(stage, Double(frac)) },
+                isCancelled: { run.cancelled })
+            if run.cancelled { onFinish(.failure("Cancelled")); return }
+            guard let result else { onFinish(.failure("Couldn't unwrap or project onto this mesh.")); return }
+            do {
+                try PaintMeshWriter.write(vertices: result.paint.vertices, faces: result.paint.faces,
+                                          uvs: result.paint.uvs, to: output)
+                try result.paint.albedoPNG.write(to: texture)
+                if run.cancelled {
+                    try? FileManager.default.removeItem(at: output)
+                    try? FileManager.default.removeItem(at: texture)
+                    onFinish(.failure("Cancelled")); return
+                }
+                onFinish(.success)
+            } catch {
+                onFinish(.failure("Couldn't write the painted mesh: \(error.localizedDescription)"))
+            }
+        }
+        return run
+    }
+
     /// 2.1 PBR (Large) paint — same contract as `paint`, plus a metallic-roughness
     /// map written to `mrTexture` (G = roughness, B = metallic). Guidance is fixed at
     /// the 2.1 value (3.0); `seed` is the resolved concrete seed. The stage callbacks

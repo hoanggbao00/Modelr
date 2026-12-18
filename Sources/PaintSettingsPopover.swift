@@ -21,6 +21,18 @@ struct PaintSettingsPopover: View {
                     Text("Texture every new shape automatically. Off = shape only, for 3D printing.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if project.canPaintFromPhotos {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Color from photos", isOn: Binding(
+                            get: { project.paintFromPhotos },
+                            set: { store.setPaintFromPhotos($0, for: projectID) }))
+                            .toggleStyle(.switch)
+                            .fontWeight(.semibold)
+                        Text("Project your views onto the shape instead of running the paint model. Fast and light, true colors; areas no view sees are filled from nearby colors.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Divider()
                 modelPicker(project)
                 Divider()

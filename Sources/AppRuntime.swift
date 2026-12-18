@@ -411,7 +411,8 @@ final class AppRuntime {
                                           result: .failure("The run's staged files were lost.")))
             return
         }
-        guard let weightsRoot = ModelStore.paintWeightsRoot(for: staged.settings.model) else {
+        let weightsRoot = ModelStore.paintWeightsRoot(for: staged.settings.model)
+        guard weightsRoot != nil || !staged.photoViews.isEmpty else {
             dispatch(.paintEngineFinished(project: project, token: token,
                                           result: .failure("Paint weights are no longer installed.")))
             return
@@ -441,8 +442,13 @@ final class AppRuntime {
             }
             bridge.send(.paintEngineFinished(project: project, token: token, result: result))
         }
-        // Large → 2.1 PBR (albedo + metallic-roughness); Small → 2.0 Color (RGB).
-        if staged.settings.model == .large {
+        // Photos → projection (no model); Large → 2.1 PBR; Small → 2.0 Color (RGB).
+        if !staged.photoViews.isEmpty {
+            run = paintEngine.projectPhotos(
+                meshURL: staged.engineMesh, views: staged.photoViews,
+                output: staged.outMesh, texture: staged.outTexture, tex: staged.settings.tex,
+                onProgress: onProgress, onFinish: onFinish)
+        } else if let weightsRoot, staged.settings.model == .large {
             run = paintEngine.paintPBR(
                 meshURL: staged.engineMesh, imageURL: staged.image,
                 output: staged.outMesh, texture: staged.outTexture, mrTexture: staged.outMR,
@@ -450,7 +456,7 @@ final class AppRuntime {
                 res: staged.settings.res, steps: staged.settings.steps, tex: staged.settings.tex,
                 superres: staged.settings.superres, seed: staged.seed, viewsDir: viewsDir,
                 onProgress: onProgress, onViews: onViews, onFinish: onFinish)
-        } else {
+        } else if let weightsRoot {
             run = paintEngine.paint(
                 meshURL: staged.engineMesh,      // decimated prep mesh when present (§4.5)
                 imageURL: staged.image,
@@ -485,7 +491,9 @@ final class AppRuntime {
     /// Rendering: weights resident); inpainting has no separate engine signal and
     /// is passed through on completion.
     static func mapPaintStage(_ stage: String) -> PaintStage? {
-        if stage.hasPrefix("Unwrapping") || stage.hasPrefix("Rendering") { return .rendering }
+        if stage.hasPrefix("Unwrapping") || stage.hasPrefix("Rendering")
+            || stage.hasPrefix("Fitting") { return .rendering }
+        if stage.hasPrefix("Filling") { return .inpainting }
         if stage.hasPrefix("Painting") {
             let (step, total) = parseProgress(stage)
             return .denoising(step: step, total: total)

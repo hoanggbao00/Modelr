@@ -32,6 +32,17 @@ enum InputMode: String, CaseIterable, Identifiable, Codable {
 /// front points to the left of the image (the object turned 90° clockwise seen from
 /// above), "right" the opposite.
 enum ViewSide: String, CaseIterable, Identifiable, Codable, Comparable {
+    /// Paint camera azimuth for this view, checked against mesh silhouettes
+    /// (`hy3d project-photos --probe`): photos are used as-is, no mirroring.
+    var paintAzimuth: Float {
+        switch self {
+        case .front: return 0
+        case .left: return 90
+        case .back: return 180
+        case .right: return 270
+        }
+    }
+
     case front, left, back, right
 
     var id: String { rawValue }
@@ -403,6 +414,8 @@ struct Project: Identifiable, Codable, Hashable {
     var lowMemoryRaw: Bool?
     /// Paint a color texture right after each shape run ("Paint color" checkbox).
     var autoPaintRaw: Bool?
+    /// Texture from the shape's own views instead of the paint model (multi-view only).
+    var paintFromPhotosRaw: Bool?
 
     init(id: UUID = UUID(), name: String, createdAt: Date = Date()) {
         self.id = id
@@ -523,6 +536,21 @@ struct Project: Identifiable, Codable, Hashable {
         get { autoPaintRaw ?? false }
         set { autoPaintRaw = newValue ? true : nil }
     }
+
+    var paintFromPhotos: Bool {
+        get { paintFromPhotosRaw ?? false }
+        set { paintFromPhotosRaw = newValue ? true : nil }
+    }
+
+    /// The shape version paint would texture (the current one, or a paint version's source).
+    var paintSourceShape: Generation? {
+        guard let current = currentGeneration else { return nil }
+        if current.kind == .shape { return current }
+        return current.sourceShapeID.flatMap { sid in generations.first { $0.id == sid } }
+    }
+
+    /// Paint from photos needs a shape made from at least two views.
+    var canPaintFromPhotos: Bool { (paintSourceShape?.viewFilesRaw?.count ?? 0) >= 2 }
 
     var effectiveShapeModel: ShapeModel {
         guard inputMode.isMultiView else { return shapeModel }

@@ -372,6 +372,12 @@ final class ProjectStore {
         save()
     }
 
+    func setPaintFromPhotos(_ on: Bool, for id: Project.ID) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        projects[i].paintFromPhotos = on
+        save()
+    }
+
     func setLowMemory(_ on: Bool?, for id: Project.ID) {
         guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
         projects[i].lowMemory = on
@@ -1003,9 +1009,12 @@ final class ProjectStore {
         /// The concrete seed this run uses (resolved from settings.seed or random).
         let seed: UInt64
         let startedAt: Date
+        /// The shape's view snapshots to texture from, instead of the paint model.
+        /// Empty = a normal paint run.
+        var photoViews: [(side: ViewSide, url: URL)] = []
 
         /// A PBR (Large) run — produces the extra metallic-roughness map.
-        var isPBR: Bool { settings.model == .large }
+        var isPBR: Bool { photoViews.isEmpty && settings.model == .large }
 
         /// The geometry the paint engine should consume.
         var engineMesh: URL {
@@ -1057,12 +1066,23 @@ final class ProjectStore {
             if (try? FileManager.default.copyItem(at: image, to: copy)) != nil { paintInput = copy }
         }
         let settings = project.resolvedPaintSettings
-        return StagedPaintRun(project: id, paintID: paintID, source: shape,
+        var photoViews: [(side: ViewSide, url: URL)] = []
+        if project.paintFromPhotos, let files = shape.viewFilesRaw, files.count >= 2 {
+            for side in ViewSide.allCases {
+                guard let name = files[side.rawValue] else { continue }
+                let url = dir.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: url.path) { photoViews.append((side, url)) }
+            }
+            if photoViews.count < 2 { photoViews = [] }
+        }
+        var run = StagedPaintRun(project: id, paintID: paintID, source: shape,
                               shapeMesh: meshURL, prepMesh: prepMesh, image: paintInput,
                               outMesh: outMesh, outTexture: outTex, outMR: outMR,
                               settings: settings,
                               seed: settings.seed ?? UInt64.random(in: 0..<UInt64(UInt32.max)),
                               startedAt: Date())
+        run.photoViews = photoViews
+        return run
     }
 
     /// Record a finished paint run as a saved generation. Returns an error message
